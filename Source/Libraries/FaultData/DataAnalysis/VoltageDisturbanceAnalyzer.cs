@@ -333,7 +333,7 @@ namespace FaultData.DataAnalysis
             {
                 default: return transformer.PrimaryVoltageKV;
                 case 2: return transformer.SecondaryVoltageKV;
-                case 3: return transformer.TertiaryVoltageKV;
+                case 3: return transformer.TertiaryVoltageKV ?? 0;
             }
         }
 
