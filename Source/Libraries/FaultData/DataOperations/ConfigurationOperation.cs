@@ -588,10 +588,9 @@ namespace FaultData.DataOperations
 
         private void AddUndefinedChannels(MeterDataSet meterDataSet)
         {
-            List<DataSeries> undefinedDataSeries = meterDataSet.DataSeries
+            List<DataSeries> undefinedDataSeries = [.. meterDataSet.DataSeries
                 .Concat(meterDataSet.Digitals)
-                .Where(dataSeries => dataSeries.SeriesInfo.Channel.Asset is null)
-                .ToList();
+                .Where(dataSeries => dataSeries.SeriesInfo.Channel.Asset is null)];
 
             if (undefinedDataSeries.Count <= 0)
                 return;
@@ -617,10 +616,10 @@ namespace FaultData.DataOperations
                 series.SeriesInfo.Channel.AssetID = asset.ID;
 
             using AdoDataConnection connection = meterDataSet.CreateDbConnection();
-            TableOperations<MeasurementType> measurementTypeTable = new TableOperations<MeasurementType>(connection);
-            TableOperations<MeasurementCharacteristic> measurementCharacteristicTable = new TableOperations<MeasurementCharacteristic>(connection);
-            TableOperations<Phase> phaseTable = new TableOperations<Phase>(connection);
-            TableOperations<SeriesType> seriesTypeTable = new TableOperations<SeriesType>(connection);
+            TableOperations<MeasurementType> measurementTypeTable = new(connection);
+            TableOperations<MeasurementCharacteristic> measurementCharacteristicTable = new(connection);
+            TableOperations<Phase> phaseTable = new(connection);
+            TableOperations<SeriesType> seriesTypeTable = new(connection);
 
             Dictionary<string, MeasurementType> measurementTypeLookup = undefinedDataSeries
                 .Select(dataSeries => dataSeries.SeriesInfo.Channel.MeasurementType)
@@ -656,14 +655,13 @@ namespace FaultData.DataOperations
                     return grouping.Key;
                 }, grouping => grouping.First());
 
-            List<Channel> undefinedChannels = undefinedDataSeries
+            List<Channel> undefinedChannels = [.. undefinedDataSeries
                 .Select(dataSeries => dataSeries.SeriesInfo.Channel)
                 .GroupBy(channel => new ChannelKey(channel))
                 .Where(grouping => !channelLookup.ContainsKey(grouping.Key))
-                .Select(grouping => grouping.First())
-                .ToList();
+                .Select(grouping => grouping.First())];
 
-            TableOperations<Channel> channelTable = new TableOperations<Channel>(connection);
+            TableOperations<Channel> channelTable = new(connection);
 
             // Add all undefined channels to the database
             foreach (Channel channel in undefinedChannels)
@@ -718,19 +716,18 @@ namespace FaultData.DataOperations
                     return grouping.Key;
                 }, grouping => grouping.First());
 
-            List<Series> undefinedSeries = undefinedDataSeries
+            List<Series> undefinedSeries = [.. undefinedDataSeries
                 .Select(dataSeries => dataSeries.SeriesInfo)
                 .GroupBy(series => new SeriesKey(series))
                 .Where(grouping => !seriesLookup.ContainsKey(grouping.Key))
-                .Select(grouping => grouping.First())
-                .ToList();
+                .Select(grouping => grouping.First())];
 
-            TableOperations<Series> seriesTable = new TableOperations<Series>(connection);
+            TableOperations<Series> seriesTable = new(connection);
 
             // Add all undefined series objects to the database
             foreach (Series series in undefinedSeries)
             {
-                ChannelKey channelKey = new ChannelKey(series.Channel);
+                ChannelKey channelKey = new(series.Channel);
                 string seriesTypeName = series.SeriesType.Name;
 
                 series.ChannelID = channelLookup[channelKey].ID;
@@ -755,7 +752,7 @@ namespace FaultData.DataOperations
             // Update all undefined data series to reference the new database objects
             foreach (DataSeries dataSeries in undefinedDataSeries)
             {
-                SeriesKey seriesKey = new SeriesKey(dataSeries.SeriesInfo);
+                SeriesKey seriesKey = new(dataSeries.SeriesInfo);
                 Series series = seriesLookup[seriesKey];
                 dataSeries.SeriesInfo = series;
             }
