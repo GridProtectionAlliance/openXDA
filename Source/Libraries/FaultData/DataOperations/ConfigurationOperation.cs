@@ -616,150 +616,148 @@ namespace FaultData.DataOperations
             foreach (DataSeries series in undefinedDataSeries)
                 series.SeriesInfo.Channel.AssetID = asset.ID;
 
-            using (AdoDataConnection connection = meterDataSet.CreateDbConnection())
+            using AdoDataConnection connection = meterDataSet.CreateDbConnection();
+            TableOperations<MeasurementType> measurementTypeTable = new TableOperations<MeasurementType>(connection);
+            TableOperations<MeasurementCharacteristic> measurementCharacteristicTable = new TableOperations<MeasurementCharacteristic>(connection);
+            TableOperations<Phase> phaseTable = new TableOperations<Phase>(connection);
+            TableOperations<SeriesType> seriesTypeTable = new TableOperations<SeriesType>(connection);
+
+            Dictionary<string, MeasurementType> measurementTypeLookup = undefinedDataSeries
+                .Select(dataSeries => dataSeries.SeriesInfo.Channel.MeasurementType)
+                .DistinctBy(measurementType => measurementType.Name)
+                .Select(measurementType => measurementTypeTable.GetOrAdd(measurementType.Name, measurementType.Description))
+                .ToDictionary(measurementType => measurementType.Name);
+
+            Dictionary<string, MeasurementCharacteristic> measurementCharacteristicLookup = undefinedDataSeries
+                .Select(dataSeries => dataSeries.SeriesInfo.Channel.MeasurementCharacteristic)
+                .DistinctBy(measurementCharacteristic => measurementCharacteristic.Name)
+                .Select(measurementCharacteristic => measurementCharacteristicTable.GetOrAdd(measurementCharacteristic.Name, measurementCharacteristic.Description))
+                .ToDictionary(measurementCharacteristic => measurementCharacteristic.Name);
+
+            Dictionary<string, Phase> phaseLookup = undefinedDataSeries
+                .Select(dataSeries => dataSeries.SeriesInfo.Channel.Phase)
+                .DistinctBy(phase => phase.Name)
+                .Select(phase => phaseTable.GetOrAdd(phase.Name, phase.Description))
+                .ToDictionary(phase => phase.Name);
+
+            Dictionary<string, SeriesType> seriesTypeLookup = undefinedDataSeries
+                .Select(dataSeries => dataSeries.SeriesInfo.SeriesType)
+                .DistinctBy(seriesType => seriesType.Name)
+                .Select(seriesType => seriesTypeTable.GetOrAdd(seriesType.Name, seriesType.Description))
+                .ToDictionary(seriesType => seriesType.Name);
+
+            Dictionary<ChannelKey, Channel> channelLookup = meter.Channels
+                .GroupBy(channel => new ChannelKey(channel))
+                .ToDictionary(grouping =>
+                {
+                    if (grouping.Count() > 1)
+                        Log.Warn($"Detected duplicate channel key: {grouping.First().ID}");
+
+                    return grouping.Key;
+                }, grouping => grouping.First());
+
+            List<Channel> undefinedChannels = undefinedDataSeries
+                .Select(dataSeries => dataSeries.SeriesInfo.Channel)
+                .GroupBy(channel => new ChannelKey(channel))
+                .Where(grouping => !channelLookup.ContainsKey(grouping.Key))
+                .Select(grouping => grouping.First())
+                .ToList();
+
+            TableOperations<Channel> channelTable = new TableOperations<Channel>(connection);
+
+            // Add all undefined channels to the database
+            foreach (Channel channel in undefinedChannels)
             {
-                TableOperations<MeasurementType> measurementTypeTable = new TableOperations<MeasurementType>(connection);
-                TableOperations<MeasurementCharacteristic> measurementCharacteristicTable = new TableOperations<MeasurementCharacteristic>(connection);
-                TableOperations<Phase> phaseTable = new TableOperations<Phase>(connection);
-                TableOperations<SeriesType> seriesTypeTable = new TableOperations<SeriesType>(connection);
+                string measurementTypeName = channel.MeasurementType.Name;
+                string measurementCharacteristicName = channel.MeasurementCharacteristic.Name;
+                string phaseName = channel.Phase.Name;
 
-                Dictionary<string, MeasurementType> measurementTypeLookup = undefinedDataSeries
-                    .Select(dataSeries => dataSeries.SeriesInfo.Channel.MeasurementType)
-                    .DistinctBy(measurementType => measurementType.Name)
-                    .Select(measurementType => measurementTypeTable.GetOrAdd(measurementType.Name, measurementType.Description))
-                    .ToDictionary(measurementType => measurementType.Name);
+                channel.MeterID = meter.ID;
+                channel.AssetID = asset.ID;
+                channel.MeasurementTypeID = measurementTypeLookup[measurementTypeName].ID;
+                channel.MeasurementCharacteristicID = measurementCharacteristicLookup[measurementCharacteristicName].ID;
+                channel.PhaseID = phaseLookup[phaseName].ID;
+                channel.Enabled = true;
 
-                Dictionary<string, MeasurementCharacteristic> measurementCharacteristicLookup = undefinedDataSeries
-                    .Select(dataSeries => dataSeries.SeriesInfo.Channel.MeasurementCharacteristic)
-                    .DistinctBy(measurementCharacteristic => measurementCharacteristic.Name)
-                    .Select(measurementCharacteristic => measurementCharacteristicTable.GetOrAdd(measurementCharacteristic.Name, measurementCharacteristic.Description))
-                    .ToDictionary(measurementCharacteristic => measurementCharacteristic.Name);
-
-                Dictionary<string, Phase> phaseLookup = undefinedDataSeries
-                    .Select(dataSeries => dataSeries.SeriesInfo.Channel.Phase)
-                    .DistinctBy(phase => phase.Name)
-                    .Select(phase => phaseTable.GetOrAdd(phase.Name, phase.Description))
-                    .ToDictionary(phase => phase.Name);
-
-                Dictionary<string, SeriesType> seriesTypeLookup = undefinedDataSeries
-                    .Select(dataSeries => dataSeries.SeriesInfo.SeriesType)
-                    .DistinctBy(seriesType => seriesType.Name)
-                    .Select(seriesType => seriesTypeTable.GetOrAdd(seriesType.Name, seriesType.Description))
-                    .ToDictionary(seriesType => seriesType.Name);
-
-                Dictionary<ChannelKey, Channel> channelLookup = meter.Channels
-                    .GroupBy(channel => new ChannelKey(channel))
-                    .ToDictionary(grouping =>
-                    {
-                        if (grouping.Count() > 1)
-                            Log.Warn($"Detected duplicate channel key: {grouping.First().ID}");
-
-                        return grouping.Key;
-                    }, grouping => grouping.First());
-
-                List<Channel> undefinedChannels = undefinedDataSeries
-                    .Select(dataSeries => dataSeries.SeriesInfo.Channel)
-                    .GroupBy(channel => new ChannelKey(channel))
-                    .Where(grouping => !channelLookup.ContainsKey(grouping.Key))
-                    .Select(grouping => grouping.First())
-                    .ToList();
-
-                TableOperations<Channel> channelTable = new TableOperations<Channel>(connection);
-
-                // Add all undefined channels to the database
-                foreach (Channel channel in undefinedChannels)
+                // If the per-unit value was not specified in the input file,
+                // we can obtain the per-unit value from the line configuration
+                // if the channel happens to be an instantaneous or RMS voltage
+                if (!channel.PerUnitValue.HasValue)
                 {
-                    string measurementTypeName = channel.MeasurementType.Name;
-                    string measurementCharacteristicName = channel.MeasurementCharacteristic.Name;
-                    string phaseName = channel.Phase.Name;
-
-                    channel.MeterID = meter.ID;
-                    channel.AssetID = asset.ID;
-                    channel.MeasurementTypeID = measurementTypeLookup[measurementTypeName].ID;
-                    channel.MeasurementCharacteristicID = measurementCharacteristicLookup[measurementCharacteristicName].ID;
-                    channel.PhaseID = phaseLookup[phaseName].ID;
-                    channel.Enabled = true;
-
-                    // If the per-unit value was not specified in the input file,
-                    // we can obtain the per-unit value from the line configuration
-                    // if the channel happens to be an instantaneous or RMS voltage
-                    if (!channel.PerUnitValue.HasValue)
+                    if (IsVoltage(channel))
                     {
-                        if (IsVoltage(channel))
-                        {
-                            if (IsLineToNeutral(channel))
-                                channel.PerUnitValue = (asset.VoltageKV * 1000.0D) / Sqrt3;
-                            else if (IsLineToLine(channel))
-                                channel.PerUnitValue = asset.VoltageKV * 1000.0D;
-                        }
+                        if (IsLineToNeutral(channel))
+                            channel.PerUnitValue = (asset.VoltageKV * 1000.0D) / Sqrt3;
+                        else if (IsLineToLine(channel))
+                            channel.PerUnitValue = asset.VoltageKV * 1000.0D;
                     }
-
-                    channelTable.AddNewRecord(channel);
                 }
 
-                if (undefinedChannels.Count > 0)
+                channelTable.AddNewRecord(channel);
+            }
+
+            if (undefinedChannels.Count > 0)
+            {
+                // Refresh the channel lookup to
+                // include all the new channels
+                meter.Channels = null;
+
+                channelLookup = meter.Channels
+                    .GroupBy(channel => new ChannelKey(channel))
+                    .ToDictionary(grouping => grouping.Key, grouping => grouping.First());
+            }
+
+            Dictionary<SeriesKey, Series> seriesLookup = meter.Series
+                .Where(series => series.SourceIndexes == "")
+                .GroupBy(series => new SeriesKey(series))
+                .ToDictionary(grouping =>
                 {
-                    // Refresh the channel lookup to
-                    // include all the new channels
-                    meter.Channels = null;
+                    if (grouping.Count() > 1)
+                        Log.Warn($"Detected duplicate series key: {grouping.First().ID}");
 
-                    channelLookup = meter.Channels
-                        .GroupBy(channel => new ChannelKey(channel))
-                        .ToDictionary(grouping => grouping.Key, grouping => grouping.First());
-                }
+                    return grouping.Key;
+                }, grouping => grouping.First());
 
-                Dictionary<SeriesKey, Series> seriesLookup = meter.Series
-                    .Where(series => series.SourceIndexes == "")
+            List<Series> undefinedSeries = undefinedDataSeries
+                .Select(dataSeries => dataSeries.SeriesInfo)
+                .GroupBy(series => new SeriesKey(series))
+                .Where(grouping => !seriesLookup.ContainsKey(grouping.Key))
+                .Select(grouping => grouping.First())
+                .ToList();
+
+            TableOperations<Series> seriesTable = new TableOperations<Series>(connection);
+
+            // Add all undefined series objects to the database
+            foreach (Series series in undefinedSeries)
+            {
+                ChannelKey channelKey = new ChannelKey(series.Channel);
+                string seriesTypeName = series.SeriesType.Name;
+
+                series.ChannelID = channelLookup[channelKey].ID;
+                series.SeriesTypeID = seriesTypeLookup[seriesTypeName].ID;
+                series.SourceIndexes = "";
+
+                seriesTable.AddNewRecord(series);
+            }
+
+            if (undefinedSeries.Count > 0)
+            {
+                // Refresh the series lookup to
+                // include all the new series
+                foreach (Channel channel in meter.Channels)
+                    channel.Series = null;
+
+                seriesLookup = meter.Series
                     .GroupBy(series => new SeriesKey(series))
-                    .ToDictionary(grouping =>
-                    {
-                        if (grouping.Count() > 1)
-                            Log.Warn($"Detected duplicate series key: {grouping.First().ID}");
+                    .ToDictionary(grouping => grouping.Key, grouping => grouping.First());
+            }
 
-                        return grouping.Key;
-                    }, grouping => grouping.First());
-
-                List<Series> undefinedSeries = undefinedDataSeries
-                    .Select(dataSeries => dataSeries.SeriesInfo)
-                    .GroupBy(series => new SeriesKey(series))
-                    .Where(grouping => !seriesLookup.ContainsKey(grouping.Key))
-                    .Select(grouping => grouping.First())
-                    .ToList();
-
-                TableOperations<Series> seriesTable = new TableOperations<Series>(connection);
-
-                // Add all undefined series objects to the database
-                foreach (Series series in undefinedSeries)
-                {
-                    ChannelKey channelKey = new ChannelKey(series.Channel);
-                    string seriesTypeName = series.SeriesType.Name;
-
-                    series.ChannelID = channelLookup[channelKey].ID;
-                    series.SeriesTypeID = seriesTypeLookup[seriesTypeName].ID;
-                    series.SourceIndexes = "";
-
-                    seriesTable.AddNewRecord(series);
-                }
-
-                if (undefinedSeries.Count > 0)
-                {
-                    // Refresh the series lookup to
-                    // include all the new series
-                    foreach (Channel channel in meter.Channels)
-                        channel.Series = null;
-
-                    seriesLookup = meter.Series
-                        .GroupBy(series => new SeriesKey(series))
-                        .ToDictionary(grouping => grouping.Key, grouping => grouping.First());
-                }
-
-                // Update all undefined data series to reference the new database objects
-                foreach (DataSeries dataSeries in undefinedDataSeries)
-                {
-                    SeriesKey seriesKey = new SeriesKey(dataSeries.SeriesInfo);
-                    Series series = seriesLookup[seriesKey];
-                    dataSeries.SeriesInfo = series;
-                }
+            // Update all undefined data series to reference the new database objects
+            foreach (DataSeries dataSeries in undefinedDataSeries)
+            {
+                SeriesKey seriesKey = new SeriesKey(dataSeries.SeriesInfo);
+                Series series = seriesLookup[seriesKey];
+                dataSeries.SeriesInfo = series;
             }
         }
 
