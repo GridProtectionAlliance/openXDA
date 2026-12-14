@@ -602,17 +602,17 @@ namespace FaultData.DataOperations
                 return;
             }
 
-            if (meter.MeterAssets.Count > 1)
+            Lazy<Asset> lazyAsset = new(() =>
             {
-                Log.Warn($"There is more than one asset associated with meter {meter.Name}. Adding channels to arbitrarily selected asset {meter.MeterAssets.First().Asset.AssetKey}.");
-            }
+                Asset firstAsset = meter.MeterAssets
+                    .Select(meterLine => meterLine.Asset)
+                    .First();
 
-            Asset asset = meter.MeterAssets
-                .Select(meterLine => meterLine.Asset)
-                .First();
+                if (meter.MeterAssets.Count > 1)
+                    Log.Warn($"There is more than one asset associated with meter {meter.Name}. Adding channels to arbitrarily selected asset {firstAsset.AssetKey}.");
 
-            foreach (DataSeries series in undefinedDataSeries)
-                series.SeriesInfo.Channel.AssetID = asset.ID;
+                return firstAsset;
+            });
 
             using AdoDataConnection connection = meterDataSet.CreateDbConnection();
             TableOperations<MeasurementType> measurementTypeTable = new(connection);
@@ -645,7 +645,7 @@ namespace FaultData.DataOperations
                 .ToDictionary(seriesType => seriesType.Name);
 
             Dictionary<ChannelKey, Channel> channelLookup = meter.Channels
-                .GroupBy(channel => new ChannelKey(channel))
+                .GroupBy(ToChannelKey)
                 .ToDictionary(grouping =>
                 {
                     if (grouping.Count() > 1)
@@ -656,7 +656,7 @@ namespace FaultData.DataOperations
 
             List<Channel> undefinedChannels = [.. undefinedDataSeries
                 .Select(dataSeries => dataSeries.SeriesInfo.Channel)
-                .GroupBy(channel => new ChannelKey(channel))
+                .GroupBy(ToChannelKey)
                 .Where(grouping => !channelLookup.ContainsKey(grouping.Key))
                 .Select(grouping => grouping.First())];
 
@@ -665,6 +665,7 @@ namespace FaultData.DataOperations
             // Add all undefined channels to the database
             foreach (Channel channel in undefinedChannels)
             {
+                Asset asset = lazyAsset.Value;
                 string measurementTypeName = channel.MeasurementType.Name;
                 string measurementCharacteristicName = channel.MeasurementCharacteristic.Name;
                 string phaseName = channel.Phase.Name;
@@ -700,13 +701,13 @@ namespace FaultData.DataOperations
                 meter.Channels = null;
 
                 channelLookup = meter.Channels
-                    .GroupBy(channel => new ChannelKey(channel))
+                    .GroupBy(ToChannelKey)
                     .ToDictionary(grouping => grouping.Key, grouping => grouping.First());
             }
 
             Dictionary<SeriesKey, Series> seriesLookup = meter.Series
                 .Where(series => series.SourceIndexes == "")
-                .GroupBy(series => new SeriesKey(series))
+                .GroupBy(ToSeriesKey)
                 .ToDictionary(grouping =>
                 {
                     if (grouping.Count() > 1)
@@ -717,7 +718,7 @@ namespace FaultData.DataOperations
 
             List<Series> undefinedSeries = [.. undefinedDataSeries
                 .Select(dataSeries => dataSeries.SeriesInfo)
-                .GroupBy(series => new SeriesKey(series))
+                .GroupBy(ToSeriesKey)
                 .Where(grouping => !seriesLookup.ContainsKey(grouping.Key))
                 .Select(grouping => grouping.First())];
 
@@ -726,7 +727,7 @@ namespace FaultData.DataOperations
             // Add all undefined series objects to the database
             foreach (Series series in undefinedSeries)
             {
-                ChannelKey channelKey = new(series.Channel);
+                ChannelKey channelKey = ToChannelKey(series.Channel);
                 string seriesTypeName = series.SeriesType.Name;
 
                 series.ChannelID = channelLookup[channelKey].ID;
@@ -744,17 +745,23 @@ namespace FaultData.DataOperations
                     channel.Series = null;
 
                 seriesLookup = meter.Series
-                    .GroupBy(series => new SeriesKey(series))
+                    .GroupBy(ToSeriesKey)
                     .ToDictionary(grouping => grouping.Key, grouping => grouping.First());
             }
 
             // Update all undefined data series to reference the new database objects
             foreach (DataSeries dataSeries in undefinedDataSeries)
             {
-                SeriesKey seriesKey = new(dataSeries.SeriesInfo);
+                SeriesKey seriesKey = ToSeriesKey(dataSeries.SeriesInfo);
                 Series series = seriesLookup[seriesKey];
                 dataSeries.SeriesInfo = series;
             }
+
+            static ChannelKey ToChannelKey(Channel channel) =>
+                new(-1, channel.HarmonicGroup, channel.Name, channel.MeasurementType.Name, channel.MeasurementCharacteristic.Name, channel.Phase.Name);
+
+            static SeriesKey ToSeriesKey(Series series) =>
+                new(ToChannelKey(series.Channel), series.SeriesType.Name);
         }
 
         private void FixUpdatedChannelInfo(MeterDataSet meterDataSet, Meter parsedMeter)
