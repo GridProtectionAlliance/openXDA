@@ -37,7 +37,6 @@ using GSF.Data.Model;
 using log4net;
 using openXDA.Configuration;
 using openXDA.Model;
-using static openXDA.Configuration.TrendingDataSection;
 
 namespace FaultData.DataOperations
 {
