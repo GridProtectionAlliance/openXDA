@@ -745,6 +745,7 @@ namespace FaultData.DataOperations
                     channel.Series = null;
 
                 seriesLookup = meter.Series
+                    .Where(series => series.SourceIndexes == "")
                     .GroupBy(ToSeriesKey)
                     .ToDictionary(grouping => grouping.Key, grouping => grouping.First());
             }
