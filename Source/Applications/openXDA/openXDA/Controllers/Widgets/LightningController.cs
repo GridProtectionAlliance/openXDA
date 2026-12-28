@@ -66,6 +66,8 @@ namespace openXDA.Controllers.Widgets
             using (AdoDataConnection xdaConnection = m_connectionFactory())
             using (AdoDataConnection connection = CreateConnection(SettingsCategory))
             {
+                connection.DefaultTimeout = xdaConnection.DefaultTimeout; // use the default timeout from XDA
+
                 DateTime dateTime = xdaConnection.ExecuteScalar<DateTime>("SELECT StartTime FROM Event WHERE ID = {0}", eventID);
 
                 string sql = settings.SQLCommand;

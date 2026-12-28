@@ -61,14 +61,20 @@ namespace openXDA.Controllers.Widgets
         public IHttpActionResult Get(int eventID, int timeWindow, int widgetID)
         {
             DateTime eventTime;
+            int xdaDbTimeout;
 
             using (AdoDataConnection connection = m_connectionFactory())
+            {
                 eventTime = connection.ExecuteScalar<DateTime>("SELECT StartTime FROM Event WHERE ID = {0}", eventID);
+                xdaDbTimeout = connection.DefaultTimeout; // use the default timeout from XDA
+            }
 
             Settings settings = new Settings(new WidgetConfigurationLoader(CreateDbConnection, widgetID).Configure);
 
             using (AdoDataConnection connection = CreateConnection(SOECategory))
             {
+                connection.DefaultTimeout = xdaDbTimeout;
+
                 string sql = settings.SQLCommand;
                 if (string.IsNullOrEmpty(sql))
                     sql = @"
