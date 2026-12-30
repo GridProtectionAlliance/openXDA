@@ -63,9 +63,13 @@ namespace openXDA.Controllers.Widgets
         public IHttpActionResult GetData(int hour, int eventID)
         {
             DateTime start;
+            int xdaDbTimeout;
 
             using (AdoDataConnection connection = m_connectionFactory())
+            {
+                xdaDbTimeout = connection.DefaultTimeout;
                 start = connection.ExecuteScalar<DateTime>("SELECT StartTime FROM Event WHERE ID = {0} ", eventID);
+            }
 
             List<Interruption> result = new List<Interruption>();
             DataSet ds = new DataSet();
@@ -74,6 +78,7 @@ namespace openXDA.Controllers.Widgets
             using (SqlCommand command = ((SqlConnection)connection.Connection).CreateCommand())
             using (SqlDataAdapter sda = new SqlDataAdapter(command))
             {
+                command.CommandTimeout = xdaDbTimeout;
                 command.CommandType = CommandType.StoredProcedure;
                 command.CommandText = "iradmin.GetIncidentsByDateTimeRange";
                 command.Parameters.AddWithValue("@startDateTime", start.AddHours(-hour));
